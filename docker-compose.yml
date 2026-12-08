@@ -1,0 +1,23 @@
+# Local n8n for LendLoop. Secrets come from .env.n8n (git-ignored), never from this file.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest # pin an exact version for production
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env.n8n
+    environment:
+      # Code nodes use Node's crypto module for HMAC signing/verification.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      # Workflows read CONVEX_SITE_URL and the two LendLoop secrets via $env.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - GENERIC_TIMEZONE=Africa/Addis_Ababa
+      - TZ=Africa/Addis_Ababa
+      - N8N_RUNNERS_ENABLED=true
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+
+volumes:
+  n8n_data:

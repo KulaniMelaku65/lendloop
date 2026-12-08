@@ -1,0 +1,102 @@
+{
+  "id": "LLerrorHandler01",
+  "name": "LendLoop – Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "189935e4-31db-4bb6-bcaf-f10300c308da",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "914b678d-ca0b-4fdb-b5e4-69d5b4fa93f7",
+      "name": "Build signed error report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Runs when any LendLoop workflow fails (after its node retries are used up).\n// Reports the failure to Convex so it shows on the admin page, signed like any callback.\nconst crypto = require('crypto');\nconst d = $input.first().json;\nconst report = {\n  executionId: String(d.execution?.id ?? `manual-${Date.now()}`),\n  workflow: d.workflow?.name ?? 'unknown workflow',\n  node: d.execution?.lastNodeExecuted ?? undefined,\n  // Error messages can echo request data; keep them short.\n  message: String(d.execution?.error?.message ?? 'Unknown error').slice(0, 500),\n};\nconsole.error(`[LendLoop workflow failure] ${report.workflow} at ${report.node}: ${report.message}`);\nconst secret = $env.LENDLOOP_CALLBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_CALLBACK_SECRET is not set');\nconst body = JSON.stringify(report);\nconst ts = String(Date.now());\nconst signature = crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');\nreturn [{ json: { body, ts, signature } }];"
+      }
+    },
+    {
+      "id": "949e3287-917e-45a9-89b9-cd24e4d40556",
+      "name": "Report to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/workflow-error",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build signed error report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build signed error report": {
+      "main": [
+        [
+          {
+            "node": "Report to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Addis_Ababa"
+  },
+  "pinData": {},
+  "tags": []
+}
